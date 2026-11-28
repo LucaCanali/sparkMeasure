@@ -62,7 +62,7 @@ case class PushGateway(config: PushgatewayConfig) {
 
     val trimmedStr = name.replaceAll(validChars, s" ").trim
     var resultStr = trimmedStr.replaceAll(s"[ ]", s"_")
-    if (resultStr.charAt(0).isDigit) resultStr = s"_" + resultStr
+    if (resultStr.nonEmpty && resultStr.charAt(0).isDigit) resultStr = s"_" + resultStr
     resultStr
 
   }
@@ -112,8 +112,11 @@ case class PushGateway(config: PushgatewayConfig) {
     }
 
     var urlLabelName = s"NoLabelName"
-    if ((labelName != null) && (labelName != ""))
-      urlLabelName = validateLabel(labelName)
+    if (labelName != null) {
+      val validatedLabelName = validateLabel(labelName)
+      if (validatedLabelName.nonEmpty)
+        urlLabelName = validatedLabelName
+    }
 
     var urlLabelValue = s"NoLabelValue"
     try {
