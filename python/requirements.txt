@@ -1,3 +1,2 @@
-pyspark==3.5.10
+pyspark==4.3.0
 pytest
-
