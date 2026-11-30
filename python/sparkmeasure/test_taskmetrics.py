@@ -8,6 +8,7 @@ def test_stagemetrics(setup_sparksession):
     taskmetrics = TaskMetrics(spark)
 
     taskmetrics.begin()
+    assert spark.sparkContext.parallelize([1, 2], 2).map(lambda value: value + 1).collect() == [2, 3]
     spark.sql("select count(*) from range(1000) cross join range(1000) cross join range(1000)").show()
     taskmetrics.end()
 

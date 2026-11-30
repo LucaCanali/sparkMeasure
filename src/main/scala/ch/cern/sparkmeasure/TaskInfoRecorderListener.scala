@@ -1,5 +1,8 @@
 package ch.cern.sparkmeasure
 
+import java.util.function.ToLongFunction
+
+import org.apache.spark.executor.{TaskMetrics => SparkTaskMetrics}
 import org.apache.spark.scheduler._
 
 import scala.collection.mutable.{HashMap, ListBuffer}
@@ -34,7 +37,7 @@ class TaskInfoRecorderListener() extends SparkListener {
   // Collects information made available at job start
   override def onJobStart(jobStart: SparkListenerJobStart): Unit = {
     jobStart.stageIds.foreach(stageId => StageIdtoJobId += (stageId -> jobStart.jobId))
-    val group = jobStart.properties.getProperty("spark.jobGroup.id")
+    val group = Option(jobStart.properties).map(_.getProperty("spark.jobGroup.id")).orNull
     if (group != null) {
       jobStart.stageIds.foreach(stageId => StageIdtoJobGroup += (stageId -> group))
     }
@@ -47,36 +50,56 @@ class TaskInfoRecorderListener() extends SparkListener {
   override def onTaskEnd(taskEnd: SparkListenerTaskEnd): Unit = {
     val taskInfo = taskEnd.taskInfo
     val taskMetrics = taskEnd.taskMetrics
+
+    // Spark can finish a task attempt without reporting its resource metrics.
+    def resourceMetric(read: ToLongFunction[SparkTaskMetrics]): Long = {
+      if (taskMetrics == null) 0L else read.applyAsLong(taskMetrics)
+    }
+
     val gettingResultTime = {
       if (taskInfo.gettingResultTime == 0L) 0L
       else taskInfo.finishTime - taskInfo.gettingResultTime
     }
     val duration = taskInfo.finishTime - taskInfo.launchTime
-    val jobId = StageIdtoJobId(taskEnd.stageId)
-    val group = if (StageIdtoJobGroup.contains(taskEnd.stageId)) {
-      StageIdtoJobGroup(taskEnd.stageId)
+    val jobId = StageIdtoJobId.getOrElse(taskEnd.stageId, -1)
+    val group = StageIdtoJobGroup.getOrElse(taskEnd.stageId, null)
+    val executorRunTime = resourceMetric(_.executorRunTime)
+    val executorDeserializeTime = resourceMetric(_.executorDeserializeTime)
+    val resultSerializationTime = resourceMetric(_.resultSerializationTime)
+    val schedulerDelay = {
+      if (taskMetrics == null) 0L
+      else math.max(0L, duration - executorRunTime - executorDeserializeTime -
+        resultSerializationTime - gettingResultTime)
     }
-    else { null }
-    val currentTask = TaskVals(jobId, group, taskEnd.stageId, taskInfo.taskId, taskInfo.launchTime,
-                               taskInfo.finishTime, duration,
-                               math.max(0L, duration - taskMetrics.executorRunTime - taskMetrics.executorDeserializeTime -
-        taskMetrics.resultSerializationTime - gettingResultTime),
-                               taskInfo.executorId, taskInfo.host, Utils.encodeTaskLocality(taskInfo.taskLocality),
-                               taskInfo.speculative, gettingResultTime, taskInfo.successful,
-                               taskMetrics.executorRunTime, taskMetrics.executorCpuTime / 1000000,
-                               taskMetrics.executorDeserializeTime, taskMetrics.executorDeserializeCpuTime / 1000000,
-                               taskMetrics.resultSerializationTime, taskMetrics.jvmGCTime, taskMetrics.resultSize,
-                               taskMetrics.diskBytesSpilled, taskMetrics.memoryBytesSpilled,
-                               taskMetrics.peakExecutionMemory,
-                               taskMetrics.inputMetrics.recordsRead, taskMetrics.inputMetrics.bytesRead,
-                               taskMetrics.outputMetrics.recordsWritten, taskMetrics.outputMetrics.bytesWritten,
-                               taskMetrics.shuffleReadMetrics.fetchWaitTime, taskMetrics.shuffleReadMetrics.totalBytesRead,
-                               taskMetrics.shuffleReadMetrics.totalBlocksFetched, taskMetrics.shuffleReadMetrics.localBlocksFetched,
-                               taskMetrics.shuffleReadMetrics.remoteBlocksFetched,
-                               taskMetrics.shuffleReadMetrics.localBytesRead, taskMetrics.shuffleReadMetrics.remoteBytesRead,
-                               taskMetrics.shuffleReadMetrics.remoteBytesReadToDisk, taskMetrics.shuffleReadMetrics.recordsRead,
-                               taskMetrics.shuffleWriteMetrics.writeTime / 1000000, taskMetrics.shuffleWriteMetrics.bytesWritten,
-                               taskMetrics.shuffleWriteMetrics.recordsWritten)
+    val currentTask = TaskVals(
+      jobId = jobId, jobGroup = group, stageId = taskEnd.stageId, index = taskInfo.taskId,
+      launchTime = taskInfo.launchTime, finishTime = taskInfo.finishTime, duration = duration,
+      schedulerDelay = schedulerDelay, executorId = taskInfo.executorId, host = taskInfo.host,
+      taskLocality = Utils.encodeTaskLocality(taskInfo.taskLocality),
+      speculative = taskInfo.speculative, gettingResultTime = gettingResultTime, successful = taskInfo.successful,
+      executorRunTime = executorRunTime, executorCpuTime = resourceMetric(_.executorCpuTime) / 1000000,
+      executorDeserializeTime = executorDeserializeTime,
+      executorDeserializeCpuTime = resourceMetric(_.executorDeserializeCpuTime) / 1000000,
+      resultSerializationTime = resultSerializationTime, jvmGCTime = resourceMetric(_.jvmGCTime),
+      resultSize = resourceMetric(_.resultSize), diskBytesSpilled = resourceMetric(_.diskBytesSpilled),
+      memoryBytesSpilled = resourceMetric(_.memoryBytesSpilled),
+      peakExecutionMemory = resourceMetric(_.peakExecutionMemory),
+      recordsRead = resourceMetric(_.inputMetrics.recordsRead), bytesRead = resourceMetric(_.inputMetrics.bytesRead),
+      recordsWritten = resourceMetric(_.outputMetrics.recordsWritten),
+      bytesWritten = resourceMetric(_.outputMetrics.bytesWritten),
+      shuffleFetchWaitTime = resourceMetric(_.shuffleReadMetrics.fetchWaitTime),
+      shuffleTotalBytesRead = resourceMetric(_.shuffleReadMetrics.totalBytesRead),
+      shuffleTotalBlocksFetched = resourceMetric(_.shuffleReadMetrics.totalBlocksFetched),
+      shuffleLocalBlocksFetched = resourceMetric(_.shuffleReadMetrics.localBlocksFetched),
+      shuffleRemoteBlocksFetched = resourceMetric(_.shuffleReadMetrics.remoteBlocksFetched),
+      shuffleLocalBytesRead = resourceMetric(_.shuffleReadMetrics.localBytesRead),
+      shuffleRemoteBytesRead = resourceMetric(_.shuffleReadMetrics.remoteBytesRead),
+      shuffleRemoteBytesReadToDisk = resourceMetric(_.shuffleReadMetrics.remoteBytesReadToDisk),
+      shuffleRecordsRead = resourceMetric(_.shuffleReadMetrics.recordsRead),
+      shuffleWriteTime = resourceMetric(_.shuffleWriteMetrics.writeTime) / 1000000,
+      shuffleBytesWritten = resourceMetric(_.shuffleWriteMetrics.bytesWritten),
+      shuffleRecordsWritten = resourceMetric(_.shuffleWriteMetrics.recordsWritten)
+    )
     taskMetricsData += currentTask
 
   }

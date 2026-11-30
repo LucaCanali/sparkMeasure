@@ -13,11 +13,11 @@ class TaskMetrics:
         self.sc = self.sparksession.sparkContext
         try:
             self.taskmetrics = self.sc._jvm.ch.cern.sparkmeasure.TaskMetrics(self.sparksession._jsparkSession)
-        except Exception as e:
-            # Handle the case where the sparkmeasure jar is not found
-            print("The class ch.cern.sparkmeasure.TaskMetrics does not exist or could not be loaded.", e)
-            print("\nError: the sparkMeasure jar is like not loaded")
-            print("Please check configuration: spark.jars.packages, spark.jars and/or driver classpath configuration and re-run the workload")
+        except Exception as exc:
+            raise RuntimeError(
+                "Could not initialize sparkMeasure TaskMetrics. Make sure the sparkMeasure JAR "
+                "is on the Spark driver classpath (spark.jars.packages or spark.jars)."
+            ) from exc
 
     def begin(self):
         """Begin collecting task metrics data."""

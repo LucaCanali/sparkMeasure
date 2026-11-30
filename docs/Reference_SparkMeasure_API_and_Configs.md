@@ -31,6 +31,8 @@ Please note that the timing metrics `executorCpuTime`, `executorDeserializeCpuTi
 to milliseconds to ensure uniformity with other timing metrics, namely: 
 `stageDuration`, `executorRunTime`, `executorDeserializeTime`, `jvmGCTime`, `resultSerializationTime`, and `shuffleFetchWaitTime`.
 
+The aggregate `peakExecutionMemory` is the sum of the recorded stage values.
+
 ## StageMetrics - Scala
 
 ```
@@ -207,6 +209,8 @@ shuffleRemoteBytesRead, shuffleRemoteBytesReadToDisk, shuffleBytesWritten, shuff
 Please note that the timing metrics `executorCpuTime`, `executorDeserializeCpuTime`, and `shuffleWriteTime` have been converted
 to milliseconds to ensure uniformity with other timing metrics, namely:
 `stageDuration`, `executorRunTime`, `executorDeserializeTime`, `jvmGCTime`, `resultSerializationTime`, and `shuffleFetchWaitTime`.
+
+The aggregate `peakExecutionMemory` is the sum of the recorded task values. When Spark omits resource metrics for a task attempt, sparkMeasure records its outcome and duration and uses zero for the missing resource metrics and scheduler delay.
 
 ## TaskMetrics - Scala
 

@@ -103,7 +103,9 @@ case class StageMetrics(sparkSession: SparkSession) {
       submissionTime = min(metrics.submissionTime, submissionTime)
       completionTime = max(metrics.completionTime, completionTime)
     }
-    agg("elapsedTime") = completionTime - submissionTime
+    if (agg("numStages") > 0L) {
+      agg("elapsedTime") = completionTime - submissionTime
+    }
     agg
   }
 
@@ -142,10 +144,14 @@ case class StageMetrics(sparkSession: SparkSession) {
 
     // Compute the average number of active tasks
     // This provide a quantitative view of how parallelism is used by Spark jobs
-    val avg_active_tasks = BigDecimal(aggregatedMetrics("executorRunTime").toDouble
-      / aggregatedMetrics("elapsedTime").toDouble)
-      .setScale(1, BigDecimal.RoundingMode.HALF_UP).toDouble
-    result = result :+ s"\nAverage number of active tasks => ${avg_active_tasks}"
+    val elapsedTime = aggregatedMetrics("elapsedTime")
+    val averageActiveTasks = if (elapsedTime > 0L) {
+      BigDecimal(aggregatedMetrics("executorRunTime").toDouble / elapsedTime)
+        .setScale(1, BigDecimal.RoundingMode.HALF_UP).toDouble
+    } else {
+      0.0
+    }
+    result = result :+ s"\nAverage number of active tasks => ${averageActiveTasks}"
 
     // additional details on stages and their duration
     // can be switched off with a configuration
@@ -234,14 +240,14 @@ case class StageMetrics(sparkSession: SparkSession) {
   // Legacy metrics aggregation computed using SQL
   def aggregateStageMetrics(nameTempView: String = "PerfStageMetrics"): DataFrame = {
     sparkSession.sql(s"select count(*) as numStages, sum(numTasks) as numTasks, " +
-      s"max(completionTime) - min(submissionTime) as elapsedTime, sum(stageDuration) as stageDuration , " +
+      s"coalesce(max(completionTime) - min(submissionTime), 0L) as elapsedTime, sum(stageDuration) as stageDuration , " +
       s"sum(executorRunTime) as executorRunTime, sum(executorCpuTime) as executorCpuTime, " +
       s"sum(executorDeserializeTime) as executorDeserializeTime, sum(executorDeserializeCpuTime) as executorDeserializeCpuTime, " +
       s"sum(resultSerializationTime) as resultSerializationTime, sum(jvmGCTime) as jvmGCTime, " +
       s"sum(shuffleFetchWaitTime) as shuffleFetchWaitTime, sum(shuffleWriteTime) as shuffleWriteTime, " +
       s"max(resultSize) as resultSize, " +
       s"sum(diskBytesSpilled) as diskBytesSpilled, sum(memoryBytesSpilled) as memoryBytesSpilled, " +
-      s"max(peakExecutionMemory) as peakExecutionMemory, sum(recordsRead) as recordsRead, sum(bytesRead) as bytesRead, " +
+      s"coalesce(sum(peakExecutionMemory), 0L) as peakExecutionMemory, sum(recordsRead) as recordsRead, sum(bytesRead) as bytesRead, " +
       s"sum(recordsWritten) as recordsWritten, sum(bytesWritten) as bytesWritten, " +
       s"sum(shuffleRecordsRead) as shuffleRecordsRead, sum(shuffleTotalBlocksFetched) as shuffleTotalBlocksFetched, " +
       s"sum(shuffleLocalBlocksFetched) as shuffleLocalBlocksFetched, sum(shuffleRemoteBlocksFetched) as shuffleRemoteBlocksFetched, " +
