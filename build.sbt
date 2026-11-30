@@ -29,7 +29,7 @@ dependencyOverrides ++= Seq(
 )
 
 libraryDependencies ++= Seq(
-  "org.apache.spark" %% "spark-sql" % "3.5.8" % Provided,
+  "org.apache.spark" %% "spark-sql" % "3.5.10" % Provided,
   "org.slf4j"        %  "slf4j-api" % "2.0.17" % Provided,
 
   // Do NOT bundle Jackson in your published jar; Spark provides it.
