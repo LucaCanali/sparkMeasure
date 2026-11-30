@@ -99,6 +99,28 @@ class PushGatewayTest extends AnyFlatSpec with Matchers {
     }
 
 
+    /** Send metrics with missing or invalid label names, the default label name is expected */
+    val urlNoLabelName = urlBase + s"/type/" + metricsType + s"/NoLabelName/" + labelValue
+
+    wireMockServer.stubFor(post(urlEqualTo(urlNoLabelName))
+      .willReturn(
+        aResponse()
+          .withStatus(200)
+      )
+    )
+
+    pushGateway.post(str_metrics, metricsType, s"", labelValue)
+    pushGateway.post(str_metrics, metricsType, null, labelValue)
+    pushGateway.post(str_metrics, metricsType, " \t\n", labelValue)
+    pushGateway.post(str_metrics, metricsType, "#!@:", labelValue)
+
+    val reqListNoLabelName = wireMockServer.findAll(postRequestedFor(urlEqualTo(urlNoLabelName)))
+
+    it should "use default label name if label name is empty, null or sanitizes to empty" in {
+      reqListNoLabelName.size() shouldEqual 4
+    }
+
+
     wireMockServer.stop()
   }
 
