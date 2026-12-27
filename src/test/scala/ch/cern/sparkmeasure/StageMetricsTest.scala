@@ -1,5 +1,8 @@
 package ch.cern.sparkmeasure
 
+import java.util.concurrent.{LinkedBlockingQueue, TimeUnit}
+
+import org.apache.spark.scheduler.{SparkListener, SparkListenerJobStart, SparkListenerStageCompleted}
 import org.apache.spark.sql.SparkSession
 
 import org.scalatest.funsuite.AnyFunSuite
@@ -31,6 +34,41 @@ class StageMetricsTest extends AnyFunSuite with BeforeAndAfterAll {
 
   override def afterAll(): Unit = {
     spark.stop()
+  }
+
+  test("stage metrics survive a missed job start or missing job properties") {
+    val events = new LinkedBlockingQueue[SparkListenerStageCompleted]()
+    val capture = new SparkListener {
+      override def onStageCompleted(event: SparkListenerStageCompleted): Unit = {
+        events.offer(event)
+      }
+    }
+    spark.sparkContext.addSparkListener(capture)
+    try {
+      spark.range(10).count()
+      val event = events.poll(10, TimeUnit.SECONDS)
+      assert(event != null)
+      val recorder = new StageInfoRecorderListener(false, Array.empty[String])
+      recorder.onStageCompleted(event)
+      val stage = recorder.stageMetricsData.head
+      assert(stage.jobId == -1)
+      assert(stage.jobGroup == null)
+      assert(stage.stageId == event.stageInfo.stageId)
+      assert(stage.numTasks == event.stageInfo.numTasks)
+
+      val start = SparkListenerJobStart(1, 0L, Seq(event.stageInfo), null)
+      recorder.onJobStart(start)
+      recorder.onStageCompleted(event)
+      assert(recorder.stageMetricsData.last == stage.copy(jobId = 1))
+
+      val properties = new java.util.Properties()
+      properties.setProperty("spark.jobGroup.id", "test-group")
+      recorder.onJobStart(start.copy(jobId = 2, properties = properties))
+      recorder.onStageCompleted(event)
+      assert(recorder.stageMetricsData.last == stage.copy(jobId = 2, jobGroup = "test-group"))
+    } finally {
+      spark.sparkContext.removeSparkListener(capture)
+    }
   }
 
   test("test StageMetrics") {

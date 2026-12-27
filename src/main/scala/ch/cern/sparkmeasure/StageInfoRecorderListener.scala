@@ -40,7 +40,7 @@ class StageInfoRecorderListener(stageInfoVerbose: Boolean,
 
   override def onJobStart(jobStart: SparkListenerJobStart): Unit = {
     jobStart.stageIds.foreach(stageId => stageIdtoJobId += (stageId -> jobStart.jobId))
-    val group = jobStart.properties.getProperty("spark.jobGroup.id")
+    val group = Option(jobStart.properties).map(_.getProperty("spark.jobGroup.id")).orNull
     if (group != null) {
       jobStart.stageIds.foreach(stageId => stageIdtoJobGroup += (stageId -> group))
     }
@@ -54,11 +54,9 @@ class StageInfoRecorderListener(stageInfoVerbose: Boolean,
   override def onStageCompleted(stageCompleted: SparkListenerStageCompleted): Unit = {
     val stageInfo = stageCompleted.stageInfo
     val taskMetrics = stageInfo.taskMetrics
-    val jobId = stageIdtoJobId(stageInfo.stageId)
-    val group = if (stageIdtoJobGroup.contains(stageInfo.stageId)) {
-          stageIdtoJobGroup(stageInfo.stageId)
-        }
-        else { null }
+    // A listener registered mid-job can miss JobStart. Match TaskInfoRecorderListener.
+    val jobId = stageIdtoJobId.getOrElse(stageInfo.stageId, -1)
+    val group = stageIdtoJobGroup.getOrElse(stageInfo.stageId, null)
     val currentStage = StageVals(jobId, group, stageInfo.stageId, stageInfo.name,
       stageInfo.submissionTime.getOrElse(0L), stageInfo.completionTime.getOrElse(0L),
       stageInfo.completionTime.getOrElse(0L) - stageInfo.submissionTime.getOrElse(0L),
